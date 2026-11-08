@@ -173,10 +173,14 @@ The same split as for steps:
     receiver's wander adds nothing; a point whose own speed says standing
     (< 0.5 m/s) does not move it on; nothing counts across a pause. The last
     step of under 5 m of each segment is not counted;
-  - current speed: the points' own speed - the filter's, or in a file from
-    elsewhere the receiver's - averaged over 5 s, or the distance over 10 s
-    for points without one; 0 once the last point is over 5 s old or its
-    segment has ended;
+  - current speed: the slope of the distance over the last 20 s, a line
+    fitted by least squares through every point (a plain difference would
+    jump with the 5 m steps), so it agrees with the distance and the average
+    and lags by about 10 s; never back into a stop - the points' own speed
+    saying standing for 5 s (`kStopAfter`), which makes it 0; 0 once the last
+    point is over 5 s old or its segment has ended. Until 0.3 it was the
+    points' own speed averaged over 5 s - see [the
+    charts](#the-charts-painted-in-c-like-the-route) for why not;
   - altitude smoothed with a 5 s time constant, climb counted with 3 m of
     hysteresis.
   The tests model the receiver's error as a slowly wandering offset rather
@@ -477,18 +481,45 @@ on every repaint. So the numbers come from Qt-free `TrackChart` and a
 caption and the axis labels in Silica's fonts, placed by `ChartLine`'s
 `topValue`, `bottomValue`, `valueTicks`, `length` and `timeTicks`.
 
-- **The same values as the page**: `Track`'s smoothed speed per point as pace
-  (none below 0.5556 m/s, i.e. slower than 30:00/km, as `Units.js`), its
-  smoothed altitude, against the elapsed time with the pauses left out. The
-  line breaks where there is no value and at each pause.
+- **Pace and speed from the distance, smoothed** (decided 2026-11-08, at the
+  project owner's request, after a steady run whose pace chart went up and
+  down all the way): the slope of `Track`'s distance around each point, a
+  line fitted by least squares through the points up to 35 s either side,
+  weighted towards it (Epanechnikov, about as smooth as a Gaussian of 15 s,
+  without an `exp()` per pair), within its segment and **not across a
+  stop** - the receiver saying standing for 5 s (`Track::kStopAfter`, the
+  same rule as the page's) - whose points are 0. Shorter standing is no
+  stop: at a walking pace the receiver says standing for a second or few
+  every few minutes while moving on. Pace as 1000 / speed, none below
+  0.5556 m/s, i.e. slower than 30:00/km, as `Units.js`. While recording,
+  the values of the last 35 s change as the points after them come. The
+  elevation is `Track`'s smoothed altitude, as the page's. The line breaks
+  where there is no value and at each pause.
+  **Why**: until then the chart was `Track`'s current speed, the filter's
+  speed averaged over 5 s, which the filter takes almost wholly from the
+  receiver (gain about 0.6 per fix). On the Jolla Phone (2026) that speed
+  wanders for 10-20 s at a time (autocorrelation 0.5 at 7 s, gone by 15 s)
+  - about ±45 s/km at a running pace, which a 5 s mean cannot touch - and
+  reads low against the distance: 4-11 % at a running pace, 8-30 % at a
+  walking one, 1-2 % cycling and driving, drifting by up to 20 % within
+  minutes, so the curve sagged below its own average. The distance was
+  right; a generated run through the filter showed it does not lower the
+  speed itself, while a receiver speed a tenth low reproduced the phone's
+  picture. So the chart and the page's current speed both come from the
+  distance now. Even so, at a running pace a phone's wander leaves about
+  ±20 s/km over 30 s, measured on a generated steady run with such a
+  receiver - the floor no smoothing that keeps a stop visible gets under.
+  Not done: retuning the filter to trust the receiver's speed less, which
+  needs its raw fixes, never recorded so far.
 - **Pace upside down** - faster is higher, as sports sites draw it - with a
   dotted line at the whole activity's average pace (distance over duration,
   i.e. what the average shows at the end of a replay; while recording, as of
   the last point).
 - **Pace axis from the 5th to the 95th percentile**, plus the average: setting
   off and stopping pass through every pace there is, and min to max would
-  squash the rest flat. The extremes run off the edge. At least a minute per
-  km tall, never below 0:00.
+  squash the rest flat. The extremes run off the edge. At least two minutes
+  per km tall (one until 2026-11-08: below what is left of the receiver's
+  wander, so a steady run filled the chart with it), never below 0:00.
 - **The speed, tapped** (decided 2026-10-31, at the project owner's
   request): a tap on the pace chart shows the speed in its place, in km/h,
   and another brings the pace back; the caption lights up while pressed.
@@ -505,7 +536,10 @@ caption and the axis labels in Silica's fonts, placed by `ChartLine`'s
   chart labels the time; both share it.
 - **Replay**: full up to the current point, faint after, with a dot at it -
   as the map does.
-- **Cost**: each new point is taken over once; the axes are refitted at each
+- **Cost**: each new point is taken over once, and the pace or speed of the
+  points 35 s before it - or before a stop it makes - worked out anew: 0.03
+  ms per point, a whole stored activity of 8,300 points 0.25 ms on the host;
+  the axes are refitted at each
   (a copy and two `nth_element`s - linear), and QML is told only when they
   changed, so the label repeaters are not rebuilt every second. Painting
   draws per column of pixels only the first, highest, lowest and last point,
@@ -1306,7 +1340,8 @@ it catches odr-uses of static members that `-O2` hides.
 
 **`tests/tst_track.cpp`** checks `Track` on the host the same way, with
 generated fixes once a second: a steady run, a walk without receiver speeds,
-standing still with and without them, a walk with the receiver's error
+a receiver whose speed reads low and swings, a stop at a light and setting
+off after it, standing still with and without them, a walk with the receiver's error
 wandering slowly and quickly, a pause with movement during it, a fix gone
 stale, climbs with and without noise, and fixes outside a segment. Run it after
 any change to `Track`, also with `-O0`:
@@ -1335,10 +1370,15 @@ g++ -std=c++11 -Wall -Wextra -O2 -Isrc tests/tst_trackfilter.cpp \
 **`tests/tst_trackchart.cpp`** checks `TrackChart` on the host: an empty
 track, a steady run (pace, average, the axis upside down and its ticks), a
 run with stops whose slowing down must not stretch the axis, standing still,
-a fast drive (the axis not below 0:00); the speed of a steady ride, with
+a receiver whose speed reads low and swings, a stop kept sharp and a moment
+of standing in a walk that is none, a fast drive (the axis not below 0:00); the speed of a steady ride, with
 stops (the axis from 0), standing and on a fast drive; a flat walk and a
-climb, no altitude, a pause, points taken one by one against all at once, another
-track, and fitting an axis. Run it after any change to `TrackChart`, and to
+climb, no altitude, a pause, points taken one by one against all at once (a
+stop and a moment of standing among them), another track, and fitting an axis.
+Checked by breaking one rule at a time - the reach back to a stop's start
+while recording, a stop marked from its start, stops at all, the 5 s before
+one, the chart from the receiver's speed: each is caught; the kernel's shape
+only just. Run it after any change to `TrackChart`, and to
 `Track`'s speed or altitude, also with `-O0`:
 
 ```sh
@@ -1784,6 +1824,9 @@ Still to confirm on the Jolla Phone (2026):
 - [ ] Whether 15 m / 40 m suit the phone's accuracy figures, and whether its
       altitude is ellipsoid or sea level.
 - [ ] Distance against a known course; the 5 m rule and receiver speeds.
+- [ ] The pace chart and the current pace from the distance (2026-11-08) on
+      a real run: whether a steady run looks steady, a stop at a light
+      shows, and the current pace keeps up well enough lagging by ~10 s.
 - [ ] Pinch-zoom, dragging, the back swipe above the map, holding to stop,
       swiping between the values and the charts, the activity page's pulley,
       tapping a countdown to keep the activity and tapping the cover's pause
@@ -1908,7 +1951,9 @@ auto-pause events D, E and G (see [Auto-pause](#auto-pause-standing-too-fast-and
 a longer history; a reset; daily goals; distance and calories from step
 length; saving on SIGTERM, should a shutdown while walking lose too much; and
 whether all-day tracking needs a background service or a hardware step counter
-instead of the running app. For activities: changing a stored
+instead of the running app. For activities: logging the receiver's raw
+fixes on a run, to retune the filter's trust in its speed (see [the
+charts](#the-charts-painted-in-c-like-the-route)); changing a stored
 one's type; writing the track as it goes, so a crash loses nothing; steps
 during an activity; laps and
 splits; imperial units; sharing or exporting the GPX file.

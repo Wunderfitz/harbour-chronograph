@@ -37,8 +37,11 @@ struct TrackPoint {
     /* Horizontal and vertical, metres. */
     double accuracy = std::numeric_limits<double>::quiet_NaN();
     double verticalAccuracy = std::numeric_limits<double>::quiet_NaN();
-    /* Over ground, metres per second - the receiver's own, which is far steadier
-     * than one worked out from the positions. */
+    /* Over ground, metres per second - the receiver's own. Steady from second
+     * to second, but not to be trusted over minutes: a phone's has been seen
+     * to read a tenth low at a running pace, by a varying amount. So Track
+     * takes only whether it says standing; the speed shown comes from the
+     * distance. */
     double speed = std::numeric_limits<double>::quiet_NaN();
     /* Degrees clockwise from true north. */
     double course = std::numeric_limits<double>::quiet_NaN();
@@ -89,8 +92,10 @@ struct TrackState {
  *   apart, so that the wander of a receiver standing still adds nothing, and a
  *   fix that says it is standing does not move it on. Nothing is counted across
  *   a pause.
- * - The current speed is the receiver's, averaged over a few seconds; for fixes
- *   without one, the distance over the last few seconds.
+ * - The current speed is the slope of the distance over the last few seconds,
+ *   so that it agrees with the distance and the average speed. Standing for a
+ *   few seconds - by the receiver's speed - makes it 0, and moving on after
+ *   that it is taken only from the points since.
  * - The altitude is smoothed and the climb counted with hysteresis, as a
  *   receiver's altitude wanders by metres even standing still.
  * - The land cover is whatever the points say, which may be learnt only after
@@ -148,6 +153,9 @@ public:
 
     /* Speeds below this are standing still, above it moving. */
     static const double kMovingSpeed;
+    /* Standing for this many seconds is a stop; shorter, a receiver at a
+     * walking pace says standing now and then for a moment while moving. */
+    static const double kStopAfter;
 
 private:
     struct Derived {
@@ -158,6 +166,10 @@ private:
         double elevationGain = 0;
         /* m_climbBase after the point, to go back to should it be dropped. */
         double climbBase = std::numeric_limits<double>::quiet_NaN();
+        /* Since when the receiver has said standing, NaN while moving, and
+         * whether that has made a stop by this point. */
+        double standingSince = std::numeric_limits<double>::quiet_NaN();
+        bool stopped = false;
     };
 
     double smoothSpeed(std::size_t index) const;

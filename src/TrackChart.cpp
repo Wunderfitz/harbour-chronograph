@@ -36,7 +36,7 @@ const double kOutliers = 0.05;
 
 /* The least an axis spans: seconds per kilometre, metres, kilometres per
  * hour, seconds. */
-const double kMinimumPaceSpan = 60.0;
+const double kMinimumPaceSpan = 120.0;
 const double kMinimumElevationSpan = 20.0;
 const double kMinimumSpeedSpan = 5.0;
 const double kMinimumLength = 60.0;
@@ -121,24 +121,113 @@ TrackChart::Quantity TrackChart::quantity() const
     return m_quantity;
 }
 
+/* An Epanechnikov kernel 35 s either side smooths about as much as a
+ * Gaussian of 15 s, without an exp() for every pair of points. */
+const double TrackChart::kHalfWidth = 35.0;
+
 void TrackChart::update(const Track &track)
 {
     if (track.size() < m_values.size()) {
         m_times.clear();
         m_values.clear();
+        m_stopped.clear();
     }
-    for (std::size_t i = m_values.size(); i < track.size(); ++i) {
+    const std::size_t added = m_values.size();
+    const std::vector<TrackSegment> &segments = track.segments();
+    // How far back the new points reach: to themselves, or to the start of a
+    // stop they make.
+    double reach = added < track.size() ? track.elapsedAtPoint(added) : 0;
+    std::size_t segment = 0;
+    for (std::size_t i = added; i < track.size(); ++i) {
         m_times.push_back(track.elapsedAtPoint(i));
+        m_stopped.push_back(false);
         if (m_quantity == Elevation) {
             m_values.push_back(track.altitudeAtPoint(i));
-        } else if (m_quantity == Speed) {
-            m_values.push_back(track.speedAtPoint(i) * 3.6);
-        } else {
-            const double speed = track.speedAtPoint(i);
-            m_values.push_back(speed >= kSlowestSpeed ? 1000.0 / speed : std::nan(""));
+            continue;
+        }
+        m_values.push_back(std::nan(""));
+        while (segment + 1 < segments.size() && segments[segment + 1].firstPoint <= i)
+            ++segment;
+        const double speed = track.point(i).speed;
+        if (std::isnan(speed) || speed >= Track::kMovingSpeed)
+            continue;
+        if (i == segments[segment].firstPoint || !standing(track, i - 1))
+            m_standingSince = i;
+        if (m_times[i] - m_times[m_standingSince] < Track::kStopAfter)
+            continue;
+        if (!m_stopped[m_standingSince]) {
+            for (std::size_t j = m_standingSince; j < i; ++j)
+                m_stopped[j] = true;
+            reach = std::min(reach, m_times[m_standingSince]);
+        }
+        m_stopped[i] = true;
+    }
+
+    if (m_quantity != Elevation && added < track.size()) {
+        std::size_t from = added;
+        while (from > 0 && reach - m_times[from - 1] < kHalfWidth)
+            --from;
+        segment = 0;
+        for (std::size_t i = from; i < track.size(); ++i) {
+            while (segment + 1 < segments.size() && segments[segment + 1].firstPoint <= i)
+                ++segment;
+            const std::size_t end = segment + 1 < segments.size()
+                    ? segments[segment + 1].firstPoint : track.size();
+            m_values[i] = valueAt(track, i, segments[segment].firstPoint, end);
         }
     }
     fitAxes(track);
+}
+
+bool TrackChart::standing(const Track &track, std::size_t index)
+{
+    const double speed = track.point(index).speed;
+    return !std::isnan(speed) && speed < Track::kMovingSpeed;
+}
+
+/* The pace or speed at a point: the slope of the distance by weighted least
+ * squares over the points from `first` to before `end` - its segment - within
+ * kHalfWidth of it and not beyond a stop. Times and distances are taken
+ * relative to the point, so that the sums keep their precision. */
+double TrackChart::valueAt(const Track &track, std::size_t index, std::size_t first,
+                           std::size_t end) const
+{
+    double speed = 0;
+    if (!m_stopped[index]) {
+        const double time = m_times[index];
+        const double distance = track.distanceAtPoint(index);
+        double weights = 0;
+        double sumTime = 0;
+        double sumDistance = 0;
+        double sumTimeTime = 0;
+        double sumTimeDistance = 0;
+        const auto take = [&](std::size_t i) {
+            const double t = m_times[i] - time;
+            const double u = t / kHalfWidth;
+            const double weight = 1.0 - u * u;
+            const double d = track.distanceAtPoint(i) - distance;
+            weights += weight;
+            sumTime += weight * t;
+            sumDistance += weight * d;
+            sumTimeTime += weight * t * t;
+            sumTimeDistance += weight * t * d;
+        };
+        for (std::size_t i = index + 1;
+             i-- > first && !m_stopped[i] && time - m_times[i] < kHalfWidth;)
+            take(i);
+        for (std::size_t i = index + 1;
+             i < end && !m_stopped[i] && m_times[i] - time < kHalfWidth; ++i)
+            take(i);
+        const double spread = weights * sumTimeTime - sumTime * sumTime;
+        // Under a second's worth of points says nothing.
+        if (spread >= weights * weights * 0.25)
+            speed = (weights * sumTimeDistance - sumTime * sumDistance) / spread;
+        if (speed < Track::kMovingSpeed)
+            speed = 0;
+    }
+    if (m_quantity == Speed)
+        return speed * 3.6;
+    return speed >= kSlowestSpeed ? 1000.0 / speed : std::nan("");
 }
 
 std::size_t TrackChart::size() const

@@ -32,12 +32,12 @@ namespace {
  * straight lines between steps cut no corner worth speaking of. */
 const double kMinStep = 5.0;
 
-/* The receiver's speeds are averaged over this many seconds. */
-const double kSpeedWindow = 5.0;
-
-/* Without them, the speed is the distance over this many seconds - longer, as
- * the distance moves in steps of kMinStep. */
-const double kDistanceSpeedWindow = 10.0;
+/* The current speed is the slope of the distance over this many seconds: a
+ * line fitted through every point, as the distance moves in steps of
+ * kMinStep, which a plain difference would show as jumps. Over 20 s it is
+ * about as steady from second to second as the receiver's speed averaged
+ * over 5 s was, and lags by about half of it. */
+const double kSpeedWindow = 20.0;
 
 /* A point older than this says nothing about the current speed any more: no
  * fix for that long, and the speed reads 0. */
@@ -63,6 +63,7 @@ double radians(double degrees)
 } // namespace
 
 const double Track::kMovingSpeed = 0.5;
+const double Track::kStopAfter = 5.0;
 
 void Track::begin(double time)
 {
@@ -129,11 +130,17 @@ bool Track::addPoint(const TrackPoint &point)
     derived.altitude = previous ? previous->altitude : std::nan("");
 
     const int index = int(m_points.size());
+    const bool standing = !std::isnan(point.speed) && point.speed < kMovingSpeed;
+    if (standing) {
+        const bool continued = previous && std::size_t(index) > segment.firstPoint;
+        derived.standingSince = continued && !std::isnan(previous->standingSince)
+                ? previous->standingSince : derived.elapsed;
+        derived.stopped = derived.elapsed - derived.standingSince >= kStopAfter;
+    }
     if (m_anchor < 0) {
         m_anchor = index;
     } else {
         const TrackPoint &anchor = m_points[std::size_t(m_anchor)];
-        const bool standing = !std::isnan(point.speed) && point.speed < kMovingSpeed;
         const double step = distanceBetween(anchor.latitude, anchor.longitude,
                                             point.latitude, point.longitude);
         if (!standing && step >= kMinStep) {
@@ -288,34 +295,40 @@ double Track::distanceBetween(double latitude1, double longitude1,
     return 2 * kEarthRadius * std::atan2(std::sqrt(a), std::sqrt(1 - a));
 }
 
-/* The current speed at the point just added, from its own segment only. */
+/* The current speed at the point just added, from its own segment only: the
+ * slope of a straight line fitted through the distance over the last
+ * kSpeedWindow seconds, by least squares, but not back into a stop; 0 in
+ * one. Times and distances are taken relative to the point, so that the sums
+ * keep their precision. */
 double Track::smoothSpeed(std::size_t index) const
 {
+    if (m_derived[index].stopped)
+        return 0;
     const std::size_t first = m_segments.back().firstPoint;
     const double elapsed = m_derived[index].elapsed;
+    const double distance = m_derived[index].distance;
 
-    if (!std::isnan(m_points[index].speed)) {
-        double sum = 0;
-        int count = 0;
-        for (std::size_t i = index + 1; i-- > first;) {
-            if (elapsed - m_derived[i].elapsed > kSpeedWindow)
-                break;
-            if (!std::isnan(m_points[i].speed)) {
-                sum += m_points[i].speed;
-                ++count;
-            }
-        }
-        const double speed = sum / count;
-        return speed < kMovingSpeed ? 0 : speed;
+    double count = 0;
+    double sumTime = 0;
+    double sumDistance = 0;
+    double sumTimeTime = 0;
+    double sumTimeDistance = 0;
+    for (std::size_t i = index + 1; i-- > first;) {
+        const double time = m_derived[i].elapsed - elapsed;
+        if (time < -kSpeedWindow || m_derived[i].stopped)
+            break;
+        const double covered = m_derived[i].distance - distance;
+        count += 1;
+        sumTime += time;
+        sumDistance += covered;
+        sumTimeTime += time * time;
+        sumTimeDistance += time * covered;
     }
-
-    std::size_t from = index;
-    while (from > first && elapsed - m_derived[from - 1].elapsed <= kDistanceSpeedWindow)
-        --from;
-    const double span = elapsed - m_derived[from].elapsed;
-    if (span < 1.0)
+    const double spread = count * sumTimeTime - sumTime * sumTime;
+    // Under a second's worth of points says nothing yet.
+    if (count < 2 || spread < count * count * 0.25)
         return 0;
-    const double speed = (m_derived[index].distance - m_derived[from].distance) / span;
+    const double speed = (count * sumTimeDistance - sumTime * sumDistance) / spread;
     return speed < kMovingSpeed ? 0 : speed;
 }
 

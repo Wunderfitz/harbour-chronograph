@@ -20,7 +20,8 @@
 /*
  * Host-side checks for Track, which has no Qt in it for exactly this reason:
  * the time with pauses left out, the distance with and without the receiver's
- * wander, the current and average speed, the climb, the distance per land
+ * wander, the current and average speed - from the distance, whatever the
+ * receiver's speed says, and 0 at a stop - the climb, the distance per land
  * cover, and what a replay sees at a given moment. Every track here is generated; fixes come once a second, as
  * from the phone's receiver. Build and run from the project root:
  *
@@ -30,6 +31,7 @@
 
 #include "Track.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -151,6 +153,47 @@ void testSpeedFromPositions()
     const TrackState state = track.stateAt(track.duration());
     expectNear("walk without receiver speeds: distance", state.distance, 418, 5);
     expectNear("walk without receiver speeds: current speed", state.speed, 1.4, 0.3);
+}
+
+/* A receiver whose speed reads a tenth low and swings by a third of a metre
+ * per second either way every 15 s: the current speed follows the distance,
+ * so it keeps to the running speed and to the average. */
+void testReceiverSpeedOff()
+{
+    Track track;
+    double time = kStartTime;
+    track.begin(time);
+    double largest = 0;
+    for (int i = 0; i < 600; ++i) {
+        TrackPoint point = fix(time += 1.0, 3.0 * (i + 1), 0);
+        point.speed = 0.9 * 3.0 + 0.3 * std::sin(i * 2.0 * std::acos(-1.0) / 15.0);
+        track.addPoint(point);
+        if (i >= 20)
+            largest = std::max(largest, std::fabs(track.speedAtPoint(track.size() - 1) - 3.0));
+    }
+    const TrackState state = track.stateAt(track.duration());
+    expectBelow("receiver speed off: current speed off by at most, m/s", largest, 0.15);
+    expectNear("receiver speed off: current speed as the average", state.speed, state.averageSpeed, 0.1);
+}
+
+/* Half a minute at a light: the current speed is 0 within a few seconds of
+ * stopping, and right again soon after setting off, not dragged down by the
+ * standing before. */
+void testStopAndGo()
+{
+    Track track;
+    double time = kStartTime;
+    track.begin(time);
+    double north = walkNorth(track, time, 0, 3.0, 120);
+    const double before = track.stateAt(track.duration()).speed;
+    north = walkNorth(track, time, north, 0.0, 6);
+    const double stopped = track.stateAt(track.duration()).speed;
+    north = walkNorth(track, time, north, 0.0, 24);
+    walkNorth(track, time, north, 3.0, 6);
+    const double after = track.stateAt(track.duration()).speed;
+    expectNear("stop and go: running speed up to the stop", before, 3.0, 0.1);
+    expectNear("stop and go: 0 after 6 s of standing", stopped, 0, 0);
+    expectNear("stop and go: running speed 6 s after setting off", after, 3.0, 0.5);
 }
 
 void testStandingStill()
@@ -396,6 +439,8 @@ int main()
     testEmpty();
     testSteadyRun();
     testSpeedFromPositions();
+    testReceiverSpeedOff();
+    testStopAndGo();
     testStandingStill();
     testNoisyWalk();
     testPause();
