@@ -1168,7 +1168,9 @@ the OS; like the sensorfw plugin it is not `Require`d, as Harbour would refuse i
 
 ```
 harbour-chronograph.pro       CONFIG += sailfishapp, QT += sensors, PKGCONFIG += keepalive
-.github/workflows/build.yml   nightly RPMs from master, releases from tags (GitHub Actions)
+.github/workflows/build.yml   nightly RPMs from master, attested releases from tags (GitHub
+                              Actions)
+add-to-harpoon.png            the README's QR code for adding the app to Harpoon
 harbour-chronograph.desktop   Sailjail: Permissions=Location;Internet (Location brings Sensors)
 src/main.cpp                  creates Database, the histories, StepCounter, then the view
 src/Database.*                the SQLite connection and the schema's migrations
@@ -1288,7 +1290,9 @@ on GitHub, in the way of Lauscher's nightly and Fernschreiber's releases.
   before `1.0.0`, as in semantic versioning) and the GitHub release is
   marked a pre-release. The release is named as the tag, carries the three
   RPMs, and has the changelog's latest entry as its notes if that entry is
-  this version's. Run again, it replaces the RPMs. A warning is shown
+  this version's. Run again, it replaces the RPMs. Its RPMs are attested
+  (`actions/attest-build-provenance`) before they are attached - see
+  [Harpoon](#installing-with-harpoon). A warning is shown
   where the spec, the about page's label or the changelog name another
   version than the tag: the RPM follows the tag, but the app would not.
 - **Built against 4.6.0.13 for every architecture**, the oldest supported
@@ -1312,6 +1316,42 @@ on GitHub, in the way of Lauscher's nightly and Fernschreiber's releases.
   kind (plain, `v`, pre-release, build metadata, annotated, not semantic,
   off `master`) and the release step with a stub `gh`. The first real run
   is the first push to `master`.
+
+### Installing with Harpoon
+
+Decided 2026-12-06, at the project owner's request: support
+[Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon), an app that installs
+and updates Sailfish OS apps from the releases of GitHub and other forges.
+It needs no manifest and no registration: it reads the GitHub releases the
+workflow makes. What it relies on, and so what the releases must keep:
+
+- **RPMs with their standard names**, `name-version-release.arch.rpm`, one
+  per architecture (aarch64, armv7hl, i486), the package name never
+  changing. No debuginfo or other package beside them: Harpoon would offer
+  it as a second build of the app to choose from. One build for every
+  Sailfish OS version, so no `sfos<version>` tag in the names.
+- **The tag's version in the RPM**, which the workflow does: Harpoon reads
+  the version from the file name as well, and a release whose package
+  still names the old version is not offered as an update.
+- **Pre-releases marked as such** (a semantic pre-release tag, as above):
+  Harpoon offers them only to those who opt in.
+- **The release notes**, the changelog's entry, are shown before an update.
+- **Build provenance**: the release job attests the RPMs with
+  `actions/attest-build-provenance` (permissions `id-token: write` and
+  `attestations: write`, in that job alone), as Harpoon's own workflow
+  does, so Harpoon's "Check build provenance" can refuse a package this
+  repository did not build. Attestations are free for a public repository
+  only. 0.3.0 predates it and has none. `gh attestation verify <rpm>
+  --repo Wunderfitz/harbour-chronograph` checks one.
+- **The QR code**, `add-to-harpoon.png` at the root, in the README's
+  install section as Harpoon's README shows it, linking to Harpoon. It
+  holds the repository's plain URL, which Harpoon recognises as GitHub;
+  a `harpoon://add` link is only for hosts it cannot tell. Black on white,
+  error correction L, 8 px a module with a margin of 2, as `qrencode -o
+  add-to-harpoon.png -s 8 -m 2 <url>` makes it. Not in `images/`, which is
+  installed whole. Remake it only if the repository moves.
+
+Chum stays as described above: Harpoon does not make it live.
 
 ### Tests
 

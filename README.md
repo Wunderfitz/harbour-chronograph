@@ -73,6 +73,27 @@ Chronograph needs **Sailfish OS 4.6** or newer, and runs on every later release 
 used on 5.2 on a Jolla Phone 2026). It passes Harbour's validation (`sfdk check`) with
 no exception, so it needs nothing that a store app may not have.
 
+The RPMs for aarch64 (most phones), armv7hl (older 32-bit phones) and i486 (Intel
+tablets and the emulator) are attached to each
+[release](https://github.com/Wunderfitz/harbour-chronograph/releases). Download the one
+for your phone and install it, for instance as root with `pkcon install-local
+harbour-chronograph-*.rpm`.
+
+### With Harpoon
+
+[Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon) installs Chronograph from
+these releases and keeps it up to date. Scan this code with Harpoon's scanner, or add
+`https://github.com/Wunderfitz/harbour-chronograph` by hand:
+
+[![Add to Harpoon](add-to-harpoon.png)](https://github.com/JuhaniLehtimaeki/Harpoon)
+
+Harpoon shows each release's notes before it updates, and offers pre-releases only
+if you ask for them. From 0.3.1 on, every RPM carries a build
+provenance attestation from GitHub, so Harpoon's "Check build provenance" can be set
+to refuse any package that was not built here.
+
+### Permissions
+
 It asks for two Sailjail permissions as it starts for the first time:
 
 - **Location** for GPS. It also gives access to the accelerometer, which the step

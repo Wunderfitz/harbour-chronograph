@@ -1,7 +1,13 @@
 # Builds the RPMs for aarch64, armv7hl and i486 on every push to master - a
 # nightly, kept as the run's artifacts for 30 days - and for every tag on
-# master a GitHub release of the same name, the tag being the version. All
-# unit tests run first; if any fails, nothing is built, nightly or release.
+# master a GitHub release of the same name, the tag being the version, its
+# RPMs attested. All unit tests run first; if any fails, nothing is built,
+# nightly or release.
+#
+# The releases are what Harpoon (github.com/JuhaniLehtimaeki/Harpoon) installs
+# and updates from: keep the RPMs' standard names (name-version-release.arch),
+# one per architecture, the package name unchanged, the version the tag's, and
+# pre-releases marked as such - Harpoon offers those only to those who opt in.
 #
 # master and tags only, on purpose. Pull requests would build code from
 # outside the repository, and other branches are work in progress: neither
@@ -226,7 +232,9 @@ jobs:
     needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write       # create the release
+      id-token: write       # sign the build provenance attestation
+      attestations: write   # store it with the repository
 
     steps:
       - uses: actions/checkout@v7
@@ -237,6 +245,17 @@ jobs:
           pattern: harbour-chronograph-*
           path: RPMS
           merge-multiple: true
+
+      # A signed statement that these very files were built here, by this
+      # workflow, from the tag's commit. Harpoon can be set to refuse any
+      # package without one; `gh attestation verify <rpm> --repo
+      # Wunderfitz/harbour-chronograph` checks it by hand. Before the upload,
+      # so a release never carries an RPM that is not attested - also when run
+      # again, which builds and attests new files.
+      - name: Attest the RPMs
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: RPMS/*.rpm
 
       # The notes are the changelog's latest entry, if it is this version's;
       # a run made again replaces the RPMs of a release already there.
