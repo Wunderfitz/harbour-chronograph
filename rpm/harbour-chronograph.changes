@@ -1,3 +1,17 @@
+* Sun Dec 06 2026 Sebastian Wolf <sebastian@ygriega.de> 0.3.1-1
+- The pace chart follows a steady run steadily: the pace and the speed are
+  now taken from the distance, smoothed over about half a minute either
+  side, rather than from the GPS receiver's speed, which wanders and reads
+  low on a phone. Stops still show sharply. The pace axis is at least two
+  minutes per kilometre tall.
+- The current pace and speed on the activity page and the cover come from
+  the distance of the last 20 seconds as well, so they agree with the
+  distance and the average. They lag by about ten seconds, and drop to zero
+  after five seconds of standing.
+- Installs and updates with Harpoon: the README has a QR code to add the
+  app, and the RPMs of each release carry a build provenance attestation,
+  which Harpoon can check.
+
 * Sun Nov 01 2026 Sebastian Wolf <sebastian@ygriega.de> 0.3.0-1
 - Records runs, walks, bike rides, rowing and drives with GPS: duration,
   distance, current and average pace and speed, elevation and climb, with the
